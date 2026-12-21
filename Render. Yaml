@@ -1,0 +1,9 @@
+services: type: web
+
+name: krishna-ai
+
+runtime: python
+
+buildCommand: pipe install -r requirements.txt
+
+startCommand: gunicorn app:app
