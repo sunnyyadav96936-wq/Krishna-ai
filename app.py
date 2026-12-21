@@ -695,3 +695,204 @@ function addMsg(text, cls) {
         <button type="button" title="Copy" class="copy-btn">📋</button>
         <button type="button" title="Share" class="share-btn">🔗</button>
       </div>
+      <button type="button" title="Sunne ke liye" class="speak-btn">🔊</button>`;
+    actions.querySelector('.copy-btn').onclick = () => { navigator.clipboard.writeText(text); alert('Copied!'); };
+    actions.querySelector('.share-btn').onclick = () => { if (navigator.share) navigator.share({ text }); else alert('Share supported nahi hai'); };
+    actions.querySelector('.speak-btn').onclick = () => {
+      fetch('/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text, voice: kaiVoice }) })
+        .then(r => r.json()).then(d => { if (d.audio) new Audio(d.audio).play(); });
+    };
+    chatBox.appendChild(actions);
+  }
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const raw = input.value.trim();
+
+  if (selectedImageFile && selectedImageFile.type.startsWith('image/')) {
+    const fileToSend = selectedImageFile;
+    const promptText = raw || '4K HD Enhance';
+    const previewUrl = URL.createObjectURL(fileToSend);
+
+    addImageMsg(promptText, previewUrl, 'user', false);
+    input.value = '';
+    clearMode();
+
+    addMsg('Photo ko 4K HD mein convert kiya ja raha hai... ⏳', 'ai');
+
+    const fd = new FormData();
+    fd.append('image', fileToSend);
+    fd.append('prompt', promptText);
+
+    try {
+      const res = await fetch('/enhance', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (data.image) {
+        addImageMsg(data.message || 'Taiyaar hai aapki 4K HD photo! ✨', data.image, 'ai', true);
+        try {
+          kaiImages.unshift(data.image);
+          if (kaiImages.length > 6) kaiImages.pop();
+          localStorage.setItem('kaiImages', JSON.stringify(kaiImages));
+        } catch (err) {}
+      } else {
+        addMsg('Error: ' + (data.error || 'Image convert nahi ho payi.'), 'ai');
+      }
+    } catch (err) {
+      addMsg('Error: Server se connect nahi ho paya.', 'ai');
+    }
+    return;
+  }
+
+  if (!raw) return;
+  const text = activePrefix + raw;
+  addMsg(raw, 'user');
+  messages.push({ role: 'user', content: text, display: raw });
+  input.value = '';
+
+  const res = await fetch('/chat', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: currentChatId, title: raw.slice(0, 40),
+      mode: selectedMode, reasoning: selectedReasoning, messages: messages
+    })
+  });
+  const data = await res.json();
+  currentChatId = data.chat_id;
+  addMsg(data.reply, 'ai');
+  messages.push({ role: 'assistant', content: data.reply, display: data.reply });
+});
+
+showWelcome();
+fetchHistory();
+</script>
+
+<div class="kai-modal-bg" id="kai-modal-bg" onclick="if(event.target===this)closeKaiModal()">
+  <div class="kai-modal">
+    <div class="kai-modal-head">
+      <span id="kai-modal-title">Title</span>
+      <button type="button" class="kai-modal-close" onclick="closeKaiModal()">✕</button>
+    </div>
+    <div id="kai-modal-body"></div>
+  </div>
+</div>
+
+</body>
+</html>
+"""
+
+
+@app.route("/")
+def home():
+    return render_template_string(HTML_PAGE)
+
+
+@app.route("/chats", methods=["GET"])
+def get_chats():
+    return jsonify(load_chats())
+
+
+@app.route("/chats/<chat_id>", methods=["DELETE"])
+def delete_chat(chat_id):
+    chats = [c for c in load_chats() if c["id"] != chat_id]
+    save_chats(chats)
+    return jsonify({"ok": True})
+
+
+@app.route("/enhance", methods=["POST"])
+def enhance():
+    if "image" not in request.files:
+        return jsonify({"error": "Koi photo nahi mili"}), 400
+    file = request.files["image"]
+    try:
+        img = Image.open(file.stream).convert("RGB")
+        w, h = img.size
+
+        target_long = 3840 if w >= h else 2160
+        scale = max(1.0, min(target_long / max(w, h), 4.0))
+        new_size = (int(w * scale), int(h * scale))
+        img = img.resize(new_size, Image.Resampling.LANCZOS)
+
+        img = ImageEnhance.Sharpness(img).enhance(1.35)
+        img = ImageEnhance.Contrast(img).enhance(1.08)
+        img = ImageEnhance.Color(img).enhance(1.06)
+        img = img.filter(ImageFilter.UnsharpMask(radius=1.2, percent=120, threshold=3))
+
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=95)
+        b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+
+        return jsonify({
+            "image": f"data:image/jpeg;base64,{b64}",
+            "message": f"4K HD ready! ({new_size[0]}×{new_size[1]} px)"
+        })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/chat", methods=["POST"])
+def chat():
+    data = request.json or {}
+    chat_id = data.get("chat_id") or str(uuid.uuid4())
+    title = data.get("title") or "New Chat"
+    mode = data.get("mode", "auto")
+    reasoning = data.get("reasoning", "medium")
+    raw_messages = data.get("messages", [])
+
+    mode_prompts = {
+        "auto": "Aap Krishna AI hain. User ki zaroorat ke hisaab se saaf aur madadgar jawab dein.",
+        "daily": "Aap Krishna AI hain. Rozmarra ke kaamon ke liye seedha, aasan aur tezz jawab dein.",
+        "deep": "Aap Krishna AI hain. Har sawal ka bariki se vishleshan karke gehrai se jawab dein."
+    }
+    reason_prompts = {
+        "low": " Jawab chhota aur to-the-point rakhein.",
+        "medium": " Jawab santulit aur spasht rakhein.",
+        "high": " Step-by-step soch kar poori detail mein jawab dein."
+    }
+
+    system_prompt = mode_prompts.get(mode, mode_prompts["auto"]) + reason_prompts.get(reasoning, "")
+    api_messages = [{"role": "system", "content": system_prompt}] + [
+        {"role": m["role"], "content": m["content"]} for m in raw_messages
+    ]
+    payload = {"model": "sarvam-105b", "messages": api_messages}
+    try:
+        r = requests.post(URL, headers=HEADERS, json=payload)
+        reply = r.json()["choices"][0]["message"]["content"]
+    except Exception as e:
+        reply = f"Error: {e}"
+
+    updated_messages = raw_messages + [{"role": "assistant", "content": reply, "display": reply}]
+    chats = load_chats()
+    existing = next((c for c in chats if c["id"] == chat_id), None)
+    if existing:
+        existing["messages"] = updated_messages
+    else:
+        chats.insert(0, {"id": chat_id, "title": title, "messages": updated_messages})
+    save_chats(chats)
+    return jsonify({"reply": reply, "chat_id": chat_id})
+
+
+@app.route("/speak", methods=["POST"])
+def speak():
+    text = request.json.get("text", "")
+    voice = request.json.get("voice", "hi-IN-MadhurNeural")
+    if not text:
+        return jsonify({"error": "Text nahi mila"}), 400
+
+    async def generate():
+        communicate = edge_tts.Communicate(text, voice, rate="-5%", pitch="-10Hz")
+        audio_bytes = b""
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                audio_bytes += chunk["data"]
+        return audio_bytes
+
+    audio_data = asyncio.run(generate())
+    b64 = base64.b64encode(audio_data).decode("utf-8")
+    return jsonify({"audio": f"data:audio/mp3;base64,{b64}"})
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
