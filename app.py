@@ -822,6 +822,8 @@ def enhance():
         img = img.filter(ImageFilter.DETAIL)
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=95)
+        b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+
 
         return jsonify({
             "image": f"data:image/jpeg;base64,{b64}",
