@@ -814,10 +814,10 @@ def enhance():
         new_size = (int(w * scale), int(h * scale))
         img = img.resize(new_size, Image.Resampling.LANCZOS)
 
-        img = ImageEnhance.Sharpness(img).enhance(1.35)
-        img = ImageEnhance.Contrast(img).enhance(1.08)
-        img = ImageEnhance.Color(img).enhance(1.06)
-        img = img.filter(ImageFilter.UnsharpMask(radius=1.2, percent=120, threshold=3))
+        img = ImageEnhance.Sharpness(img).enhance(1.8)
+        img = ImageEnhance.Contrast(img).enhance(1.15)
+        img = ImageEnhance.Color(img).enhance(1.12)
+        img = img.filter(ImageFilter.UnsharpMask(radius=1.5, percent=150, threshold=2))
 
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=95)
