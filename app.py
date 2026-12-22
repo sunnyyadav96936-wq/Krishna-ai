@@ -814,14 +814,14 @@ def enhance():
         new_size = (int(w * scale), int(h * scale))
         img = img.resize(new_size, Image.Resampling.LANCZOS)
 
-        img = ImageEnhance.Sharpness(img).enhance(1.12)
+        img = ImageEnhance.Brightness(img).enhance(1.12)
         img = ImageEnhance.Contrast(img).enhance(1.15)
         img = ImageEnhance.Color(img).enhance(1.14)
         img = ImageEnhance.Sharpness(img).enhance(1.9)
-img.filter(ImageFilter.UnsharpMask(radius=1.8, percent=165,threshold=2))
+        img = img.filter(ImageFilter.UnsharpMask(radius=1.8, percent=165, threshold=2))
         img = img.filter(ImageFilter.DETAIL)
+        buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=95)
-        b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
 
         return jsonify({
             "image": f"data:image/jpeg;base64,{b64}",
